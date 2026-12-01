@@ -1,10 +1,18 @@
 name: daily-brief
 
 on:
-  # 不再用 GitHub 自己的 cron：实测它会把 23:33 UTC 的任务拖到次日 03:29 UTC 才跑
-  # （晚 3 小时 56 分），甚至整点排队的任务直接丢弃、连运行记录都不留。
-  # 现在由 iPhone 快捷指令每天 07:00 触发 workflow_dispatch，
-  # 或由任意外部工具 POST repository_dispatch（见 README「外部定时器」）。
+  # 主触发：iPhone 快捷指令每天 07:00 POST repository_dispatch（见 README）。
+  #
+  # 兜底：快捷指令可能踢不成功——最典型的是 PAT 到期（GitHub 返回 401），
+  # 快捷指令只会弹个错误，你不会看到，于是当天整天没有运行记录。
+  # 下面两个 cron 在上午晚些时候再补一次，guard 保证同一天不会重复投递：
+  # 快捷指令正常时它们会被 guard 跳过，不产生任何推送。
+  #
+  # 注意 GitHub 自己的 cron 并不守时（实测 23:33 UTC 的任务拖到次日 03:29 UTC），
+  # 所以它只当兜底，不能当 07:00 的时钟。
+  schedule:
+    - cron: "37 0 * * *"   # UTC 00:37 = 北京 08:37
+    - cron: "7 2 * * *"    # UTC 02:07 = 北京 10:07
   repository_dispatch:
     types: [daily]
   workflow_dispatch:
@@ -48,7 +56,7 @@ jobs:
       # 晚到的投递算进来，导致第二天早上被误判成"已经发过了"。
       - name: Already delivered today?
         id: guard
-        if: github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && inputs.force != true)
+        if: github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && inputs.force != true)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
