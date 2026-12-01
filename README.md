@@ -118,6 +118,7 @@ python -m newsbrief --resend output\brief-2026-11-21.json
 `daily.yml` 里还留了两个 cron 当保险丝：**UTC 00:37（北京 08:37）** 和 **UTC 02:07（北京 10:07）**。
 快捷指令正常时它们会被 guard 判定"今天已投递"直接跳过，不产生任何推送；
 快捷指令没踢成功（最典型的就是 PAT 到期）时，它们会补上今天这一期，只是晚一点。
+补发的那一期会在总览末尾多一行提示，写明"这期是兜底补发的"，省得你以为一切都好。
 
 > PAT 到期是这套方案**第一个会踩的坑**：fine-grained token 默认有过期时间，
 > 到点后 `POST /dispatches` 返回 `401 Bad credentials`，快捷指令只会弹一个错误提示，

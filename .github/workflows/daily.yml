@@ -105,6 +105,9 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           PAYLOAD_DRY_RUN: ${{ github.event.client_payload.dry_run }}
           PAYLOAD_LIMIT: ${{ github.event.client_payload.limit }}
+          # 走 schedule 说明是兜底在补发：快捷指令 07:00 那一下没成功
+          # （最常见是 PAT 到期），所以在简报里明说，免得你以为一切都好。
+          BRIEF_NOTE: ${{ github.event_name == 'schedule' && '（这一期是兜底定时补发的：07:00 的快捷指令没有触发成功，记得去换 token。）' || '' }}
         run: |
           ARGS=""
           # 手动触发的输入

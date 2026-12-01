@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 from datetime import datetime, timedelta
@@ -279,6 +280,10 @@ def main(argv: list[str] | None = None) -> int:
         "candidates": len(merged),
         "note": PREVIEW_NOTE if args.preview else "",
     }
+    # 兜底定时（GitHub cron）补发时，在总览末尾加一句提示：多半是快捷指令那条路没走通。
+    fallback_note = (os.environ.get("BRIEF_NOTE") or "").strip()
+    if fallback_note:
+        overview = (overview + "\n\n" + fallback_note).strip()
     html_out = render_html(moment=now, overview=overview, grouped=grouped, stats=stats_dict)
     text_out = render_text(moment=now, overview=overview, grouped=grouped, stats=stats_dict)
     bark_max = int(cfg.get("delivery.bark.max_bytes", 3400))
