@@ -113,6 +113,17 @@ python -m newsbrief --resend output\brief-2026-11-21.json
 > 早上电脑通常不开机，留着只会造成"到底是谁触发的"混乱。
 > 需要时用 `tools/trigger.ps1` 手动踢一次即可。
 
+### 兜底：快捷指令漏踢时会自动补一次
+
+`daily.yml` 里还留了两个 cron 当保险丝：**UTC 00:37（北京 08:37）** 和 **UTC 02:07（北京 10:07）**。
+快捷指令正常时它们会被 guard 判定"今天已投递"直接跳过，不产生任何推送；
+快捷指令没踢成功（最典型的就是 PAT 到期）时，它们会补上今天这一期，只是晚一点。
+
+> PAT 到期是这套方案**第一个会踩的坑**：fine-grained token 默认有过期时间，
+> 到点后 `POST /dispatches` 返回 `401 Bad credentials`，快捷指令只会弹一个错误提示，
+> 而 Actions 里**一条运行记录都没有**——看起来就像"定时任务没生效"。
+> 建议在 token 设置里把 Expiration 选成 **No expiration**（或至少一年），并在日历上加个提醒。
+
 ### 某天没收到简报怎么办
 
 定时任务失败是**静默**的：不会有人发邮件告诉你。所以配了 `healthcheck.yml` 当哨兵——
@@ -137,8 +148,9 @@ body 为 `{"event_type":"healthcheck","client_payload":{"dry_run":true}}`，
 排查顺序：
 
 1. Actions 页面有没有那天的运行记录？
-   - **完全没有** → 快捷指令/外部触发都没踢成功。先手动跑一次快捷指令看返回码；
-     再去 Settings → Actions 确认工作流没被 disabled。
+   - **完全没有** → 触发就没进来。九成是 **PAT 过期**：打开快捷指令中「获取 URL 内容」那一步，
+     把 Authorization 里的 token 换成新的；先用 `curl` 或浏览器确认能返回 204。
+     其次看 Settings → Actions 确认工作流没被 disabled。
    - **有但被跳过** → guard 认为今天已经投递过，翻前一条运行看是不是已经发过了。
    - **有但失败** → 看失败那步的日志，常见是 key 过期、SMTP 授权码失效。
 2. 只有 Bark 没收到、邮件正常 → 检查 `BARK_URL` 里的 key 是否还有效。
