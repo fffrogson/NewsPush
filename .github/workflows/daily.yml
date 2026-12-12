@@ -1,18 +1,15 @@
 name: daily-brief
 
 on:
-  # 主触发：iPhone 快捷指令每天 07:00 POST repository_dispatch（见 README）。
+  # 触发源只有一个：iPhone 快捷指令每天 07:00 POST repository_dispatch（见 README）。
   #
-  # 兜底：快捷指令可能踢不成功——最典型的是 PAT 到期（GitHub 返回 401），
-  # 快捷指令只会弹个错误，你不会看到，于是当天整天没有运行记录。
-  # 下面两个 cron 在上午晚些时候再补一次，guard 保证同一天不会重复投递：
-  # 快捷指令正常时它们会被 guard 跳过，不产生任何推送。
+  # 这里**故意没有写 schedule**。曾经加过两个 cron 当"快捷指令没踢成功时的兜底"，
+  # 结果 GitHub 的定时器把 02:07 UTC 的任务拖了整整 15 小时，落在北京时间 01:57，
+  # 于是它抢在 07:00 之前先把当天的简报发了（还带着"兜底补发"的提示），
+  # 07:00 快捷指令那次反而被 guard 判定"今天已发"而跳过。
+  # 兜底变成了抢跑，比没有兜底更糟——所以撤掉，只保留快捷指令这一条路。
   #
-  # 注意 GitHub 自己的 cron 并不守时（实测 23:33 UTC 的任务拖到次日 03:29 UTC），
-  # 所以它只当兜底，不能当 07:00 的时钟。
-  schedule:
-    - cron: "37 0 * * *"   # UTC 00:37 = 北京 08:37
-    - cron: "7 2 * * *"    # UTC 02:07 = 北京 10:07
+  # 需要盯"今天到底发没发"就靠 healthcheck.yml（它只告警、不投递）。
   repository_dispatch:
     types: [daily]
   workflow_dispatch:
@@ -56,7 +53,7 @@ jobs:
       # 晚到的投递算进来，导致第二天早上被误判成"已经发过了"。
       - name: Already delivered today?
         id: guard
-        if: github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && inputs.force != true)
+        if: github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && inputs.force != true)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -69,7 +66,7 @@ jobs:
           since=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
           echo "北京日期 $local_day，窗口起点 $since"
           n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily.yml/runs?per_page=40" \
-              --jq "[.workflow_runs[] | select((.event == \"schedule\" or .event == \"repository_dispatch\" or .event == \"workflow_dispatch\") and .conclusion == \"success\" and .created_at >= \"$since\")] | length")
+              --jq "[.workflow_runs[] | select((.event == \"repository_dispatch\" or .event == \"workflow_dispatch\") and .conclusion == \"success\" and .created_at >= \"$since\")] | length")
           echo "今天已成功投递：$n 次"
           if [ "$n" -gt 0 ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -105,9 +102,6 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           PAYLOAD_DRY_RUN: ${{ github.event.client_payload.dry_run }}
           PAYLOAD_LIMIT: ${{ github.event.client_payload.limit }}
-          # 走 schedule 说明是兜底在补发：快捷指令 07:00 那一下没成功
-          # （最常见是 PAT 到期），所以在简报里明说，免得你以为一切都好。
-          BRIEF_NOTE: ${{ github.event_name == 'schedule' && '（这一期是兜底定时补发的：07:00 的快捷指令没有触发成功，记得去换 token。）' || '' }}
         run: |
           ARGS=""
           # 手动触发的输入

@@ -113,17 +113,43 @@ python -m newsbrief --resend output\brief-2026-11-21.json
 > 早上电脑通常不开机，留着只会造成"到底是谁触发的"混乱。
 > 需要时用 `tools/trigger.ps1` 手动踢一次即可。
 
-### 兜底：快捷指令漏踢时会自动补一次
+### 为什么没有"兜底定时"（踩过的坑）
 
-`daily.yml` 里还留了两个 cron 当保险丝：**UTC 00:37（北京 08:37）** 和 **UTC 02:07（北京 10:07）**。
-快捷指令正常时它们会被 guard 判定"今天已投递"直接跳过，不产生任何推送；
-快捷指令没踢成功（最典型的就是 PAT 到期）时，它们会补上今天这一期，只是晚一点。
-补发的那一期会在总览末尾多一行提示，写明"这期是兜底补发的"，省得你以为一切都好。
+`daily.yml` 里**故意没有 `schedule`**。曾经加过两个 cron 当保险丝，
+想着"快捷指令漏踢就补一发"，结果 GitHub 的定时器把 `02:07 UTC` 的任务拖了 **15 小时**，
+落在北京时间 **01:57**——它抢在 07:00 之前先把当天那期发了（还带着"兜底补发"的提示），
+07:00 快捷指令那次反而被 guard 判成"今天已发"而跳过。
 
-> PAT 到期是这套方案**第一个会踩的坑**：fine-grained token 默认有过期时间，
+一行日志就能认出来：
+
+```
+schedule  run  17:57:30Z  Build the brief  success     ← 北京 01:57，抢跑的那个
+dispatch  run  23:00:06Z  Build the brief  skipped     ← 北京 07:00，被挡掉的那个
+```
+
+兜底变成了抢跑，比没有兜底更糟，所以撤掉。现在触发源只有一条：**iPhone 快捷指令 07:00**。
+要盯"今天到底发没发"就靠 `healthcheck.yml`，它只告警、不投递。
+
+> PAT 到期是这套方案**第一个会踩的坑**：fine-grained token 有过期时间，
 > 到点后 `POST /dispatches` 返回 `401 Bad credentials`，快捷指令只会弹一个错误提示，
 > 而 Actions 里**一条运行记录都没有**——看起来就像"定时任务没生效"。
-> 建议在 token 设置里把 Expiration 选成 **No expiration**（或至少一年），并在日历上加个提醒。
+> 90 天有效期完全够用，到期前换一次即可（步骤见下节）。
+
+### 怎么换 token（三步）
+
+1. https://github.com/settings/personal-access-tokens → 找到这个 token →
+   **Regenerate**（或 New token），权限保持 `Contents: Read and write`，仅限 `NewsPush` 这一个仓库。
+   > 注意 **Regenerate 会立刻作废旧串**：换完之后快捷指令必须同步更新，否则当天就会 401。
+2. 打开 iPhone「快捷指令 → 自动化 → 你的 07:00 那条 → 编辑快捷指令」，
+   点开「获取 URL 内容」→ Headers → 把 `Authorization` 的值整行换成
+   `Bearer <新 token>`（`Bearer` 后面一个空格，token 不能断行）。
+3. 在快捷指令里点一次 ▶ 运行，然后去
+   [Actions](https://github.com/fffrogson/NewsPush/actions) 看有没有一条新的
+   `repository_dispatch` 记录——有就说明地址、头部、请求体都对。
+
+> 换 token **不需要**动 GitHub 的 Secrets：`SMTP_*`、`BARK_URL`、`DEEPSEEK_API_KEY`
+> 那些是 Actions 内部用的，和快捷指令这条触发链路无关。
+
 
 ### 某天没收到简报怎么办
 
